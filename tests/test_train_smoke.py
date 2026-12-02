@@ -32,3 +32,7 @@ def test_train_resumes(tmp_path):
     assert "Resuming from" in log
     assert "checkpoint-" in log.split("Resuming from", 1)[1].splitlines()[0]
     assert final.is_dir()
+    import json
+    assert (tmp_path / "main" / "checkpoint-6").is_dir()
+    state = json.loads((tmp_path / "main" / "checkpoint-6" / "trainer_state.json").read_text())
+    assert state["global_step"] == 6
