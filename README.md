@@ -10,8 +10,14 @@ This repo measures it on a laptop with free, small embedding models, no API spen
   pass **96% of the time at 0.99**. No threshold fixes this.
 - A simple word-check guard looks perfect on the hard-case set but, on real Quora traffic, **halves useful reuse
   while removing only a few wrong hits**.
+- **A trained verifier fixes most of it (Stage 4).** At ≤5% wrong answers, a plain cosine cache serves no
+  duplicates at all. A leak-free 82M cross-encoder trained on a laptop serves 22% on real Quora and 73% on PAWS
+  look-alikes, and blocks 100% of the number, unit, negation and swap traps. The popular
+  `quora-distilroberta` model scores higher on Quora, but it had trained on 67% of those test pairs, and it
+  gets 49% of PAWS look-alikes wrong.
 
-Stages: 0 reproduce published numbers · 1 hard-case test set · 2 cacheability labels on real chat (in progress).
+Stages: 0 reproduce published numbers · 1 hard-case test set · 2 cacheability labels on real chat (in progress)
+· 4 trained verifier.
 See [Related work](#related-work) for other audits of the same problem.
 
 Setup: `python -m venv .venv && .venv/bin/pip install -r requirements.txt`
@@ -183,6 +189,130 @@ capitalisation), and most Quora false hits are different topics, not slot swaps.
 - Pairs are compared one-to-one, not as the nearest match among a large live cache.
 - Quora duplicate labels are noisy, so "duplicates caught" is approximate.
 
+# Stage 4 — a trained verifier
+
+Stages 0–1 show the problem; Stage 4 measures a fix. The cache still finds its nearest stored question with
+MiniLM cosine, but any candidate above a loose floor (0.70) goes to a small **cross-encoder verifier** that
+reads both questions together and decides whether the stored answer fits. There is no "auto-accept" zone,
+because Stage 1 found order swaps at 0.999 cosine.
+
+**The metric:** the share of true duplicates served from cache while at most 5% of served answers are wrong
+(also 1% and 10%). Every threshold is chosen on a separate dev set built from held-out QQP *train* pairs, then
+fixed for test. The test error is always printed next to the result, so a threshold that doesn't transfer is
+visible.
+
+![stage 4 chart](results/stage4_chart.png)
+
+## Data and training (laptop, $0)
+
+- **Training data:** QQP train, PAWS train and ~50k synthetic edit pairs. The edits use the Stage 1 rules
+  (number, unit, entity, negation, antonym and role swap as negatives; reword, reorder and contraction as
+  positives), applied to QQP *train* questions only.
+- **Leakage removed:** any training pair sharing a normalised question with any test set is dropped (QQP train
+  falls from 364k to 259k pairs). Dev splits are made by connected question groups, so no question is in two
+  splits. The overlap check prints 0.
+- **Models:** each is a cross-encoder trained with binary cross-entropy at max length 128 on Apple MPS.
+  - **small:** MiniLM-L6 (22M), starting from `ms-marco-MiniLM-L6-v2`, 1 epoch.
+  - **same size:** DistilRoBERTa (82M), starting from plain `distilroberta-base`, 2 epochs (~6 h on an M5).
+- **Ablations (small model):** QQP only · + PAWS · + edits (main) · main without role-swap/antonym edits
+  (held-out).
+
+## Results (QQP validation, ≤5% wrong)
+
+| System | Duplicates served | Measured wrong | May have seen test |
+|---|---|---|---|
+| Cosine threshold | can't reach 5% | — | |
+| Off-the-shelf reranker (`bge-reranker-base`) | can't reach 5% | — | maybe |
+| Hand-written word guard | 3.1% | 5.5% | |
+| Learned word filter | 3.9% | 6.1% | |
+| Verifier, small, QQP only | 10.3% | 4.0% | |
+| Verifier, small, + PAWS | 15.0% | 4.9% | |
+| Verifier, small, main | 14.8% [14.2, 15.4] | 5.4% | |
+| **Verifier, same size (82M)** | **22.4%** [21.7, 23.1] | **4.4%** | |
+| `quora-distilroberta-base` (82M) | 57.6% | 3.9% | **yes, 67% of pairs** |
+
+**Contamination check** (`stage4_contamination.py`): `cross-encoder/quora-distilroberta-base` was trained on
+the Quora IR split. **67% of our QQP test pairs are in its training set**, or 75% with its dev set. On the
+9,976 pairs it never saw (`stage4_unseen.py`) it serves 45% of duplicates but at **7.5% wrong**, over budget.
+Our 82M verifier serves 23% at 4.3% wrong. So part of its lead is leakage and part is real. On ordinary Quora
+traffic it is still ahead.
+
+**Where the trained verifier wins** is on questions that look the same but mean something different:
+
+- **PAWS look-alikes:** 73% of duplicates served at 6.8% wrong. `quora-distilroberta` serves 47% at 49% wrong,
+  and the word filter 40% at 32% wrong.
+- **Stage 1 traps:** both verifiers serve **0%** of number, unit, negation, entity, antonym, role-swap and
+  word-sense edits, and 99–100% of harmless rewrites. `quora-distilroberta` still serves 5–12% of the traps.
+
+![stage 4 per-type chart](results/stage4_types_chart.png)
+
+**Unseen edit types:** a model trained without antonym and role-swap edits still blocks 100% of antonyms and
+100% of word-sense changes, but only 75% of role swaps. That is the same as the hand-written guard, so order
+swaps need training examples.
+
+## In a live cache
+
+Every distinct question in QQP validation is stored; each other question queries its nearest neighbour. The
+thresholds are the same as above (≤5% on dev).
+
+| System | Queries served | Served but not labelled duplicate | …of which never labelled either way |
+|---|---|---|---|
+| Cosine | 0% | — | — |
+| Word guard | 8.4% | 3.0% | 74% |
+| Word filter | 8.9% | 3.8% | 72% |
+| Verifier, small | 13.1% | 11.2% | 80% |
+| **Verifier, 82M** | **15.4%** | 14.2% | 84% |
+| `quora-distilroberta` | 28.1% | 20.5% | 89% |
+
+Exact-text matches count as correct. QQP only labels some pairs, so most "wrong" serves here are pairs nobody
+labelled, not pairs proven wrong. Read these as upper bounds on error. `results/stage4_cache.csv` also has
+the numbers without exact matches.
+
+## Cost
+
+| Model | ms per candidate, batch 32 | batch 1 |
+|---|---|---|
+| Verifier, small (22M) | 0.8 | 3.9 |
+| Verifier, 82M | 3.0 | 5.6 |
+| `quora-distilroberta` (82M) | 2.1 | 4.5 |
+| `bge-reranker-base` | 5.6 | 9.0 |
+
+These are on Apple M5 MPS. Only about 0.7 candidates per query clear the 0.70 floor, so the verifier adds a few
+milliseconds per request. The two 82M models have the same architecture. Ours was timed right after a 6-hour run on a hot laptop,
+so some of the 2.1 vs 3.0 ms gap may be throttling. This was not re-measured.
+
+## Reproduce
+
+```bash
+.venv/bin/python stage4_data.py                      # build leak-free splits (prints overlap = 0)
+.venv/bin/python stage4_train.py --variant main      # also: qqp, qqp_paws, heldout; resumable
+.venv/bin/python stage4_train.py --variant main --base distilroberta-base --name main_drb --lr 3e-5 --epochs 2
+.venv/bin/python stage4_eval.py pairs --systems cosine,guard,wordfilter,bge_reranker,quora_ce,verifier:main,verifier:main_drb
+.venv/bin/python stage4_eval.py cache
+.venv/bin/python stage4_latency.py
+.venv/bin/python stage4_contamination.py             # needs the quora-IR zip in data/external/quora_ir/x
+.venv/bin/python stage4_unseen.py
+.venv/bin/python stage4_chart.py
+```
+
+Model weights and generated data are not committed. Tests: `.venv/bin/pytest -q`.
+
+## Stage 4 limitations
+
+- **Synthetic edits.** The trap pairs come from the same rules the main model was trained on, so the per-type
+  results are seen-type results except where marked. The fair claims rest on QQP validation, PAWS and the
+  held-out types.
+- **QQP labels are noisy and incomplete.** This affects the dev thresholds, the test reuse and especially the
+  live-cache "wrong" counts.
+- **A wide gap between 5% and 10%.** Reuse jumps from 22% to 48% (82M) between the 5% and 10% budgets. The
+  operating point matters a lot, and a deployment should tune it on its own traffic.
+- **One dataset family.** Quora questions are short and single-turn. Chat prompts, multi-turn context and
+  per-user answers are not tested.
+- **The embedder may have seen Quora.** `all-MiniLM-L6-v2` was trained on data that likely includes Quora. It
+  is shared by every system, so it doesn't favour one.
+
+---
+
 ## Stage 2 (in progress)
 
 Cacheability labels on real chat: is a question timeless, time-sensitive, location-dependent or personal?
@@ -213,6 +343,8 @@ reported independently. Worth reading alongside this repo:
 
 Where this repo differs: label-by-construction pairs at larger scale, three models side by side, the per-type
 threshold table, and the real-traffic test showing a naive guard costs more reuse than it saves.
+Stage 4 adds a leak-free trained verifier with dev-chosen thresholds, a contamination check on the
+most-used Quora cross-encoder, and results on pairs it never saw.
 
 ## Licence
 

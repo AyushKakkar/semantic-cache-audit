@@ -17,3 +17,16 @@ results/stage2_*.jsonl
 # Personal notes
 INSTINCT_SUMMARY.md
 STAGE2_PLAN.md
+
+# Trained model checkpoints
+models/
+
+# Agent scratch
+.superpowers/
+
+# Stage 4 generated train/dev/test files
+data/stage4/
+logs/
+
+# Third-party data used only for contamination checks
+data/external/

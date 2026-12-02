@@ -1,0 +1,24 @@
+{
+  "quora_ir_train_pairs": 278317,
+  "quora_ir_dev_pairs": 36971,
+  "test_qqp_pairs": 40430,
+  "candidates_cos_ge_0.70": 23268,
+  "pair_in_quora_ir_train": {
+    "all": 0.6664,
+    "candidates": 0.6858,
+    "candidate_duplicates": 0.6957
+  },
+  "pair_in_quora_ir_train_or_dev": {
+    "all": 0.7533,
+    "candidates": 0.7717,
+    "candidate_duplicates": 0.7824
+  },
+  "both_questions_seen": {
+    "all": 0.7594,
+    "candidates": 0.7782
+  },
+  "any_question_seen": {
+    "all": 0.7972,
+    "candidates": 0.7996
+  }
+}
