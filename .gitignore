@@ -1,0 +1,19 @@
+# Environment
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Re-downloadable source data (run download_data.py)
+data/qqp_validation.parquet
+data/paws_test.parquet
+
+# WildChat: real people's messages. Never publish raw text; publish row IDs + labels only.
+data/wildchat_sample.parquet
+handlabel/handlabel_300.csv
+pilot/
+results/stage2_*.jsonl
+
+# Personal notes
+INSTINCT_SUMMARY.md
+STAGE2_PLAN.md

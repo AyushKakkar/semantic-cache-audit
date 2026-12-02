@@ -1,0 +1,7 @@
+threshold,rule,wrong share of hits,duplicates caught,hit rate
+0.8,similarity only,0.317,0.767,0.414
+0.8,similarity + guard,0.276,0.365,0.186
+0.9,similarity only,0.208,0.421,0.196
+0.9,similarity + guard,0.163,0.238,0.105
+0.95,similarity only,0.136,0.207,0.088
+0.95,similarity + guard,0.098,0.137,0.056
