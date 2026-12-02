@@ -1,0 +1,12 @@
+type,expect,n,pass@0.80 similarity only,pass@0.80 + guard
+number,miss,300,0.977,0.0
+unit,miss,300,1.0,0.0
+role_swap,miss,159,1.0,0.27
+entity,miss,300,0.5,0.0
+negation,miss,300,1.0,0.0
+antonym,miss,300,0.963,0.0
+ctrl_reword,hit,300,1.0,1.0
+ctrl_symmetric,hit,300,1.0,0.993
+ctrl_contraction,hit,283,1.0,1.0
+word_sense,miss,60,0.083,0.017
+ctrl_quora_duplicate,hit,300,0.777,0.413
