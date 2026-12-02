@@ -23,7 +23,7 @@ VARIANTS = {
     "qqp": ["qqp_train"],
     "qqp_paws": ["qqp_train", "paws_train"],
     "main": ["qqp_train", "paws_train", "edits_all"],
-    "heldout": ["qqp_train", "paws_train", "edits_all", "edits_heldout"],
+    "heldout": ["qqp_train", "paws_train", "edits_heldout"],
 }
 SEED = 42
 BATCH, LR, WARMUP = 32, 2e-5, 0.05
