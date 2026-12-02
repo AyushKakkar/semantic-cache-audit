@@ -6,6 +6,7 @@ unchanged to each test set. `oracle_reuse` (threshold chosen on the test set
 itself) is an upper bound reported for reference, never used for selection.
 """
 import argparse
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -38,15 +39,23 @@ def seen_in_training(system: str, typ: str) -> bool:
     return True
 
 
+def _fingerprint(df: pd.DataFrame) -> str:
+    return hashlib.sha1("\n".join(df["a"].astype(str) + "\t" + df["b"].astype(str)).encode()).hexdigest()
+
+
 def _test_cos(name: str, df: pd.DataFrame, data_dir: Path) -> np.ndarray:
-    """MiniLM cos for a test set, cached by row order; recomputed on length mismatch."""
+    """MiniLM cos for a test set, cached by row order with a content fingerprint;
+    recomputed on length or fingerprint mismatch (or missing fingerprint)."""
     path = data_dir / f"cos_{name}.npy"
-    if path.exists():
+    fp_path = data_dir / f"cos_{name}.sha1"
+    fp = _fingerprint(df)
+    if path.exists() and fp_path.exists() and fp_path.read_text().strip() == fp:
         c = np.load(path)
         if len(c) == len(df):
             return c
     c = np.asarray(cosine(list(df["a"]), list(df["b"])), dtype=float)
     np.save(path, c)
+    fp_path.write_text(fp)
     return c
 
 
@@ -121,8 +130,9 @@ def run_pairs(systems, data_dir=None, out_dir=None, models_dir=None, n_boot=1000
                 })
             if name == "test_stage1":
                 t = thr[0.05]
-                for typ, g in df.groupby("type"):
-                    idx = g.index.to_numpy()
+                types_arr = df["type"].to_numpy()
+                for typ in pd.unique(types_arr):
+                    idx = np.flatnonzero(types_arr == typ)
                     rate = float(np.mean(np.isfinite(sc[idx]) & (sc[idx] >= t))) if t is not None else float("nan")
                     type_rows.append({"system": s, "type": typ, "pass_rate": rate,
                                       "seen_in_training": seen_in_training(s, typ)})

@@ -111,3 +111,34 @@ def test_cos_cache_reused_and_invalidated(tmp_path, monkeypatch):
     np.save(data / "cos_test_qqp.npy", np.zeros(3))  # wrong length -> recompute
     stage4_eval.run_pairs(["cosine"], data_dir=data, out_dir=out)
     assert len(calls) == n1 + 1
+
+
+def test_cos_cache_fingerprint_detects_reorder(tmp_path, monkeypatch):
+    data, out = _fixture(tmp_path)
+    calls = []
+
+    def counting(a, b):
+        calls.append(len(a))
+        return _fake_cos(a, b)
+
+    monkeypatch.setattr(stage4_eval, "cosine", counting)
+    stage4_eval.run_pairs(["cosine"], data_dir=data, out_dir=out)
+    n1 = len(calls)
+    df = pd.read_parquet(data / "test_qqp.parquet")
+    df.iloc[::-1].reset_index(drop=True).to_parquet(data / "test_qqp.parquet")  # same size, reordered
+    stage4_eval.run_pairs(["cosine"], data_dir=data, out_dir=out)
+    assert len(calls) == n1 + 1
+
+
+def test_thresholds_independent_of_test_labels(tmp_path, monkeypatch):
+    data, out = _fixture(tmp_path)
+    monkeypatch.setattr(stage4_eval, "cosine", _fake_cos)
+    stage4_eval.run_pairs(["cosine"], data_dir=data, out_dir=out)
+    a = pd.read_csv(out / "stage4_pairs.csv")
+    for n in ("test_qqp", "test_paws", "test_stage1"):
+        d = pd.read_parquet(data / f"{n}.parquet")
+        d["label"] = 1 - d["label"]
+        d.to_parquet(data / f"{n}.parquet")
+    stage4_eval.run_pairs(["cosine"], data_dir=data, out_dir=out)
+    b = pd.read_csv(out / "stage4_pairs.csv")
+    assert a["threshold"].tolist() == b["threshold"].tolist()
