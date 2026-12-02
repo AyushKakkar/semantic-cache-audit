@@ -18,16 +18,27 @@ def _device():
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
-def cosine(a: list[str], b: list[str]) -> np.ndarray:
-    """MiniLM cosine for aligned lists; embeddings cached per text."""
+def embed(texts) -> np.ndarray:
+    """Normalised MiniLM embeddings (n, d) float32; cached per text."""
     global _ENCODER
-    todo = sorted({t for t in list(a) + list(b) if t not in _EMB_CACHE})
+    texts = list(texts)
+    todo = sorted({t for t in texts if t not in _EMB_CACHE})
     if todo:
         if _ENCODER is None:
             from sentence_transformers import SentenceTransformer
             _ENCODER = SentenceTransformer("all-MiniLM-L6-v2", device=_device())
         embs = _ENCODER.encode(todo, normalize_embeddings=True, batch_size=128, show_progress_bar=False)
         _EMB_CACHE.update(zip(todo, embs))
+    if not texts:
+        return np.zeros((0, 384), dtype=np.float32)
+    return np.stack([_EMB_CACHE[t] for t in texts]).astype(np.float32)
+
+
+def cosine(a: list[str], b: list[str]) -> np.ndarray:
+    """MiniLM cosine for aligned lists; embeddings cached per text."""
+    todo = sorted({t for t in list(a) + list(b) if t not in _EMB_CACHE})
+    if todo:
+        embed(todo)
     if len(a) == 0:
         return np.zeros(0)
     return np.array([float(np.dot(_EMB_CACHE[x], _EMB_CACHE[y])) for x, y in zip(a, b)])

@@ -14,7 +14,9 @@ import pandas as pd
 
 from stage4 import metrics
 from stage4.metrics import bootstrap_ci, choose_threshold, served_stats
-from stage4.systems import CONTAMINATED, FLOOR, WordFilter, cosine, score_pairs
+from stage4.cache_eval import duplicate_groups, judge, nearest
+from stage4.data import norm
+from stage4.systems import CONTAMINATED, FLOOR, WordFilter, cosine, embed, score_pairs
 
 ROOT = Path(__file__).resolve().parent
 BUDGETS = (0.01, 0.05, 0.10)
@@ -23,6 +25,8 @@ WF_SAMPLE = 30_000
 PAIR_COLS = ["system", "test_set", "budget", "threshold", "reuse", "reuse_lo", "reuse_hi",
              "measured_wrong", "served", "flag_missed_budget", "oracle_reuse", "may_have_seen_test"]
 UNREACHABLE = "not reachable"
+CACHE_COLS = ["system", "budget", "served_rate", "wrong_served_rate", "unknown_share_of_wrong",
+              "exact_match_included", "may_have_seen_test"]
 
 
 def seen_in_training(system: str, typ: str) -> bool:
@@ -143,12 +147,90 @@ def run_pairs(systems, data_dir=None, out_dir=None, models_dir=None, n_boot=1000
     return pairs, types
 
 
+def run_cache(systems, data_dir=None, out_dir=None, models_dir=None):
+    """Live-cache simulation: cache = distinct test_qqp `a` questions, queries = every `b`."""
+    data_dir = Path(data_dir or ROOT / "data" / "stage4")
+    out_dir = Path(out_dir or ROOT / "results")
+    models_dir = Path(models_dir or ROOT / "models")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    active = []
+    for s in systems:
+        mp = _model_path(s, models_dir)
+        if mp is not None and not mp.exists():
+            print(f"WARNING: skipping {s}: {mp} not found")
+            continue
+        active.append(s)
+
+    dev = pd.read_parquet(data_dir / "threshold_dev.parquet")
+    test = pd.read_parquet(data_dir / "test_qqp.parquet")
+    wf = _fit_wordfilter(data_dir) if "wordfilter" in active else None
+
+    first = {}
+    for t in test["a"]:
+        first.setdefault(norm(t), t)
+    cache = list(first.values())
+    queries = list(test["b"])
+    groups = duplicate_groups(test)
+    neg = test[test["label"].astype(int) == 0]
+    negatives = {(norm(a), norm(b)) for a, b in zip(neg["a"], neg["b"])}
+
+    nn = {inc: nearest(queries, cache, embed, exclude_exact=not inc) for inc in (True, False)}
+
+    def score(s, a, b, cos):
+        mp = _model_path(s, models_dir)
+        base = "verifier" if mp is not None else s
+        return score_pairs(base, a, b, cos, model_path=str(mp) if mp else None, wordfilter=wf)
+
+    rows = []
+    for s in active:
+        dev_scores = score(s, list(dev["a"]), list(dev["b"]), dev["cos"].to_numpy())
+        dev_y = dev["label"].to_numpy()
+        thr = {b: choose_threshold(dev_scores, dev_y, b) for b in BUDGETS}  # dev only
+        for inc in (True, False):
+            idx, cos = nn[inc]
+            have = idx >= 0
+            retrieved = [cache[i] if i >= 0 else "" for i in idx]
+            sc = np.full(len(queries), -np.inf)
+            h = np.flatnonzero(have)
+            if len(h):
+                sc[h] = score(s, [retrieved[i] for i in h], [queries[i] for i in h], cos[h])
+            for b in BUDGETS:
+                t = thr[b]
+                if t is None:
+                    print(f"NOTE: {s} budget {b}: threshold unreachable on dev; serves nothing")
+                    served = np.zeros(len(queries), dtype=bool)
+                else:
+                    served = np.isfinite(sc) & (sc >= t)
+                n_srv = int(served.sum())
+                verdicts = [judge(queries[i], retrieved[i], groups, negatives) for i in np.flatnonzero(served)]
+                n_wrong = sum(v == "wrong_labelled" for v in verdicts)
+                n_unk = sum(v == "unknown" for v in verdicts)
+                nan = float("nan")
+                rows.append({
+                    "system": s, "budget": b,
+                    "served_rate": n_srv / len(queries) if queries else 0.0,
+                    "wrong_served_rate": (n_wrong + n_unk) / n_srv if t is not None and n_srv else nan,
+                    "unknown_share_of_wrong": n_unk / (n_wrong + n_unk) if n_wrong + n_unk else nan,
+                    "exact_match_included": inc,
+                    "may_have_seen_test": s in CONTAMINATED,
+                })
+    df = pd.DataFrame(rows, columns=CACHE_COLS)
+    df.to_csv(out_dir / "stage4_cache.csv", index=False)
+    return df
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pairs", help="pair-setting evaluation")
     p.add_argument("--systems", default="cosine,guard,wordfilter,bge_reranker,quora_ce,verifier:main")
+    c = sub.add_parser("cache", help="live-cache simulation")
+    c.add_argument("--systems", default="cosine,guard,wordfilter,bge_reranker,quora_ce,verifier:main")
     args = ap.parse_args(argv)
+    if args.cmd == "cache":
+        print(run_cache([s.strip() for s in args.systems.split(",") if s.strip()]).to_string(index=False))
+        return
     if args.cmd == "pairs":
         pairs, _ = run_pairs([s.strip() for s in args.systems.split(",") if s.strip()])
         show = pairs[pairs["budget"] == 0.05][["system", "test_set", "threshold", "reuse", "reuse_lo",
