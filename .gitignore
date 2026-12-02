@@ -23,3 +23,6 @@ models/
 
 # Agent scratch
 .superpowers/
+
+# Stage 4 generated train/dev/test files
+data/stage4/
