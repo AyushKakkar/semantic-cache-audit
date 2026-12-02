@@ -58,21 +58,24 @@ def main():
     ap.add_argument("--max-steps", type=int, default=-1)
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--out", default="models")
+    ap.add_argument("--base", default=BASE, help="starting model (default: %(default)s)")
+    ap.add_argument("--name", default=None, help="output folder name (default: the variant)")
+    ap.add_argument("--lr", type=float, default=LR)
     args = ap.parse_args()
 
     tiny = int(os.environ["STAGE4_TINY"]) if os.environ.get("STAGE4_TINY") else None
-    out = Path(args.out) / args.variant
+    out = Path(args.out) / (args.name or args.variant)
     out.mkdir(parents=True, exist_ok=True)
 
     df = load_variant(args.variant, tiny)
     train_df, dev_df = split_by_component(df, DEV_FRAC, seed=0)
     if len(dev_df) > DEV_MAX:
         dev_df = dev_df.sample(n=DEV_MAX, random_state=SEED)
-    print(f"variant={args.variant} train={len(train_df)} dev={len(dev_df)}", flush=True)
+    print(f"variant={args.variant} base={args.base} lr={args.lr} train={len(train_df)} dev={len(dev_df)}", flush=True)
 
     ckpt = latest_checkpoint(out)
     # resuming: the checkpoint's own weights are loaded by the trainer; base model is a shell
-    model = CrossEncoder(BASE, num_labels=1, max_length=128)
+    model = CrossEncoder(args.base, num_labels=1, max_length=128)
 
     save_steps = 2 if tiny else SAVE_STEPS
     batch = 8 if tiny else BATCH
@@ -82,7 +85,7 @@ def main():
         max_steps=args.max_steps,
         per_device_train_batch_size=batch,
         per_device_eval_batch_size=64,
-        learning_rate=LR,
+        learning_rate=args.lr,
         warmup_ratio=WARMUP,
         seed=SEED,
         data_seed=SEED,

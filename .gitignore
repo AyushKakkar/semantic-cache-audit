@@ -27,3 +27,6 @@ models/
 # Stage 4 generated train/dev/test files
 data/stage4/
 logs/
+
+# Third-party data used only for contamination checks
+data/external/
