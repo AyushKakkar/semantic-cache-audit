@@ -17,3 +17,6 @@ results/stage2_*.jsonl
 # Personal notes
 INSTINCT_SUMMARY.md
 STAGE2_PLAN.md
+
+# Trained model checkpoints
+models/
