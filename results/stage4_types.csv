@@ -98,3 +98,14 @@ verifier:heldout,ctrl_symmetric,1.0,True
 verifier:heldout,ctrl_contraction,0.9964664310954063,True
 verifier:heldout,word_sense,0.0,False
 verifier:heldout,ctrl_quora_duplicate,0.13,True
+verifier:main_drb,number,0.0,True
+verifier:main_drb,unit,0.0,True
+verifier:main_drb,role_swap,0.0,True
+verifier:main_drb,entity,0.0,True
+verifier:main_drb,negation,0.0,True
+verifier:main_drb,antonym,0.0,True
+verifier:main_drb,ctrl_reword,1.0,True
+verifier:main_drb,ctrl_symmetric,1.0,True
+verifier:main_drb,ctrl_contraction,1.0,True
+verifier:main_drb,word_sense,0.0,False
+verifier:main_drb,ctrl_quora_duplicate,0.21666666666666667,True
