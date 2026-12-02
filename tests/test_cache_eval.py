@@ -81,3 +81,49 @@ def test_run_cache_schema_and_rates(tmp_path, monkeypatch):
     assert ((ok["served_rate"] >= 0) & (ok["served_rate"] <= 1)).all()
     assert ((ok["wrong_served_rate"] >= 0) & (ok["wrong_served_rate"] <= 1)).all()
     assert (out / "stage4_cache.csv").exists()
+
+
+def _exact_fixture(tmp_path, dev_labels_pos):
+    d = tmp_path / "data"
+    d.mkdir()
+    rows = [("A0:0.0", "B0:0.1", 1),    # nn A0, same group -> correct
+            ("A1:1.5", "B1:1.55", 0),   # nn A1, labelled negative -> wrong_labelled
+            ("A2:3.0", "B3:1.45", 1),   # nn A1, no relation -> unknown
+            ("A0:0.0", "B4:2.0", 0),    # nn too far (cos < 0.95) -> not served
+            ("A2:3.0", "a1:1.5", 0)]    # exact text of cache entry A1
+    pd.DataFrame(rows, columns=["a", "b", "label"]).to_parquet(d / "test_qqp.parquet")
+    n = 30
+    dev = pd.DataFrame({"a": ["x"] * (2 * n), "b": ["y"] * (2 * n),
+                        "label": [1 if dev_labels_pos else 0] * n + [0] * n,
+                        "cos": [0.95] * n + [0.75] * n})
+    dev.to_parquet(d / "threshold_dev.parquet")
+    return d, tmp_path / "res"
+
+
+def test_run_cache_exact_counts(tmp_path, monkeypatch):
+    data, out = _exact_fixture(tmp_path, dev_labels_pos=True)
+    monkeypatch.setattr(stage4_eval, "embed", _fake_embed)
+    df = stage4_eval.run_cache(["cosine"], data_dir=data, out_dir=out)
+    inc = df[df["exact_match_included"]]
+    exc = df[~df["exact_match_included"]]
+    assert len(inc) == len(exc) == 3
+    for _, r in inc.iterrows():  # 4 of 5 served: 1 wrong_labelled + 1 unknown
+        assert r["served_rate"] == 0.8
+        assert r["wrong_served_rate"] == 0.5
+        assert r["unknown_share_of_wrong"] == 0.5
+    for _, r in exc.iterrows():  # exact row loses its self-match: 3 of 5 served
+        assert r["served_rate"] == 0.6
+        assert abs(r["wrong_served_rate"] - 2 / 3) < 1e-12
+        assert r["unknown_share_of_wrong"] == 0.5
+    assert (exc["served_rate"].to_numpy() <= inc["served_rate"].to_numpy()).all()
+    assert not df["may_have_seen_test"].any()
+
+
+def test_run_cache_unreachable_threshold(tmp_path, monkeypatch, capsys):
+    data, out = _exact_fixture(tmp_path, dev_labels_pos=False)
+    monkeypatch.setattr(stage4_eval, "embed", _fake_embed)
+    df = stage4_eval.run_cache(["cosine"], data_dir=data, out_dir=out)
+    assert (df["served_rate"] == 0).all()
+    assert df["wrong_served_rate"].isna().all()
+    assert df["unknown_share_of_wrong"].isna().all()
+    assert capsys.readouterr().out.count("unreachable") == 3  # once per budget, not per setting

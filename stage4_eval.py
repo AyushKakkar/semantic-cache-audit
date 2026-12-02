@@ -187,6 +187,9 @@ def run_cache(systems, data_dir=None, out_dir=None, models_dir=None):
         dev_scores = score(s, list(dev["a"]), list(dev["b"]), dev["cos"].to_numpy())
         dev_y = dev["label"].to_numpy()
         thr = {b: choose_threshold(dev_scores, dev_y, b) for b in BUDGETS}  # dev only
+        for b in BUDGETS:
+            if thr[b] is None:
+                print(f"NOTE: {s} budget {b}: threshold unreachable on dev; serves nothing")
         for inc in (True, False):
             idx, cos = nn[inc]
             have = idx >= 0
@@ -198,7 +201,6 @@ def run_cache(systems, data_dir=None, out_dir=None, models_dir=None):
             for b in BUDGETS:
                 t = thr[b]
                 if t is None:
-                    print(f"NOTE: {s} budget {b}: threshold unreachable on dev; serves nothing")
                     served = np.zeros(len(queries), dtype=bool)
                 else:
                     served = np.isfinite(sc) & (sc >= t)
