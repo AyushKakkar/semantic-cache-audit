@@ -7,3 +7,4 @@ numpy==2.5.4
 torch==2.15.0
 pytest
 scikit-learn==1.9.1
+accelerate==1.16.0
