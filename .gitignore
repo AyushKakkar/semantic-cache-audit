@@ -20,3 +20,6 @@ STAGE2_PLAN.md
 
 # Trained model checkpoints
 models/
+
+# Agent scratch
+.superpowers/
