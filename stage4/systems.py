@@ -72,6 +72,12 @@ def _ce_scores(path: str, a, b) -> np.ndarray:
 
 def score_pairs(system: str, a, b, cos: np.ndarray, model_path: str | None = None,
                 wordfilter: WordFilter | None = None) -> np.ndarray:
+    if system not in {"cosine", "guard", "wordfilter", "verifier", *CE_NAMES}:
+        raise ValueError(f"unknown system {system!r}")
+    if system == "wordfilter" and wordfilter is None:
+        raise ValueError("wordfilter system needs a fitted WordFilter")
+    if system == "verifier" and not model_path:
+        raise ValueError("verifier system needs model_path")
     cos = np.asarray(cos, dtype=float)
     out = np.full(len(cos), -np.inf)
     idx = np.where(cos >= FLOOR)[0]
@@ -83,12 +89,10 @@ def score_pairs(system: str, a, b, cos: np.ndarray, model_path: str | None = Non
     elif system == "guard":
         out[idx] = [-np.inf if guard_blocks(x, y) else c for x, y, c in zip(sa, sb, cos[idx])]
     elif system == "wordfilter":
-        assert wordfilter is not None, "wordfilter system needs a fitted WordFilter"
         out[idx] = wordfilter.score(sa, sb, cos[idx])
     elif system in CE_NAMES:
         out[idx] = _ce_scores(CE_NAMES[system], sa, sb)
     elif system == "verifier":
-        assert model_path, "verifier system needs model_path"
         out[idx] = _ce_scores(model_path, sa, sb)
     else:
         raise ValueError(f"unknown system {system!r}")

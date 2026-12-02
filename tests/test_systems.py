@@ -42,3 +42,39 @@ def test_verifier_scores_in_unit_interval(tiny_model_path):
     s = score_pairs("verifier", ["q"], ["q"], np.array([.99]), tiny_model_path)
     assert 0 <= s[0] <= 1
     assert np.isneginf(score_pairs("verifier", ["q"], ["q"], np.array([.5]), tiny_model_path)[0])
+
+
+def test_cross_encoder_applies_single_sigmoid():
+    import pytest
+    from stage4 import systems
+
+    class Fake:
+        def predict(self, pairs, **kw):
+            return np.array([-2.0, 0.0, 2.0])
+
+    systems._CE_CACHE["fake"] = Fake()
+    try:
+        s = score_pairs("verifier", ["a"] * 3, ["b"] * 3, np.array([.9, .9, .9]), "fake")
+    finally:
+        systems._CE_CACHE.pop("fake")
+    assert s == pytest.approx([0.1192, 0.5, 0.8808], abs=1e-4)
+
+
+def test_mixed_batch_positions():
+    a = ["how to learn python", "how to learn python", "top 10 films"]
+    b = ["how can i learn python", "how can i learn python", "top 100 films"]
+    cos = np.array([.9, .5, .95])
+    c = score_pairs("cosine", a, b, cos)
+    assert c[0] == .9 and np.isneginf(c[1]) and c[2] == .95
+    g = score_pairs("guard", a, b, cos)
+    assert g[0] == .9 and np.isneginf(g[1]) and np.isneginf(g[2])
+
+
+def test_invalid_args_raise():
+    import pytest
+    with pytest.raises(ValueError):
+        score_pairs("nope", ["a"], ["b"], np.array([.1]))
+    with pytest.raises(ValueError):
+        score_pairs("wordfilter", ["a"], ["b"], np.array([.9]))
+    with pytest.raises(ValueError):
+        score_pairs("verifier", ["a"], ["b"], np.array([.9]))
